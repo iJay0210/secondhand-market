@@ -22,6 +22,8 @@
 - [x] Day 16: 第一次自动测试（JUnit 5）
 - [x] Day 17: 退役 buy 与统一业务异常
 - [x] Day 18: W4 复盘与收口
+- [x] Day 19: 订单状态与取消
+- [ ] Day 20: 商品的卖家归属
 
 ## 环境准备
 
@@ -55,6 +57,7 @@ CREATE TABLE `order` (
     id         INT           NOT NULL AUTO_INCREMENT,
     user_id    INT           NOT NULL,
     total      DECIMAL(10,2) NOT NULL,
+    status     VARCHAR(20)   NOT NULL DEFAULT 'CREATED',
     created_at DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     CONSTRAINT fk_order_user FOREIGN KEY (user_id) REFERENCES `user` (id)
@@ -133,14 +136,14 @@ java -jar lib\junit-platform-console-standalone-1.10.2.jar --class-path "out;lib
 DbUtil              读 db.properties，给出 Connection
 ProductRepository   product 表。五个方法各两个版本：自己开连接的，和接收外部 Connection 的
 UserRepository      user 表。目前只有 save 和 findById
-OrderRepository     order + order_item 表。插入订单、插入明细、按用户查订单（多表 JOIN）
+OrderRepository     order + order_item 表。插入订单、插入明细、按用户查订单、按 id 查单张、改状态
 ```
 
 业务层（管流程和规则，一句 SQL 都不写）：
 
 ```
 ProductService      商品的上架、改价、删除。买货不在这里，见下面
-OrderService        下单（四步写入同一事务），查我的订单
+OrderService        下单（四步写入同一事务）、取消订单（退库存退钱，同一事务）、查我的订单
 BuyChecker          能不能买的三条判断
 BusinessException   业务规则不允许时抛的异常。getMessage() 可以直接给用户看
 ```
@@ -161,7 +164,7 @@ OrderItem           订单明细。productName 是 JOIN 出来的，不来自表
 测试与入口：
 
 ```
-OrderServiceTest    JUnit 5。七条测试，@BeforeEach 每条开始前清表并重置库存
+OrderServiceTest    JUnit 5。十条测试，@BeforeEach 每条开始前清表并重置库存
 HelloTest           JUnit 5。一个 1+1 的断言，只用来确认环境通了
 OrderTest           手工入口。下单、库存不足、余额不足、查订单
 App                 手工入口。商品的上架、下单、改价、删除、查我的订单
@@ -176,6 +179,23 @@ App                 手工入口。商品的上架、下单、改价、删除、
 `BusinessException` 是业务规则不允许——库存不足、商品已下架、余额不够、记录不存在。这类失败每天都会发生，是正常业务路径，调用方 catch 住把 message 显示给用户，程序继续跑。
 
 `IllegalArgumentException` / `IllegalStateException` 是编程错误——单价传了负数、库存传了负值、用户名为空。这类失败意味着某处代码写错了，不该被 catch，应该让它崩，崩了才有人去修。
+
+### 订单状态
+
+`order.status` 目前只有两个值：
+
+```
+CREATED     已下单。下单时由 DEFAULT 'CREATED' 自动填
+CANCELLED   已取消。取消订单时改成的值
+```
+
+取消是「状态变了」，不是「记录没了」——订单是交易凭证，删掉就查不到历史了。`cancelOrder` 只退库存、退余额、改状态，不删任何行。
+
+取消的规则写在 `OrderService.cancelOrder` 里，两条：必须是自己的订单、状态必须是 `CREATED`。
+
+状态判定用白名单写法 `!"CREATED".equals(status)`，不用黑名单 `"CANCELLED".equals(status)`。两者现在结果一样，但以后加了 `PAID`、`SHIPPED`，白名单会自动把新状态挡在外面，黑名单会把它们放进来。
+
+注意黑名单的正确写法是**不带感叹号**的 `"CANCELLED".equals(status)`。写成 `!"CANCELLED".equals(status)` 意思就反了——变成「只要不是已取消就拦」，已创建的订单反而取消不了。
 
 
 

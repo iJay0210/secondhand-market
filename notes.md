@@ -226,3 +226,17 @@ ai帮了多少：BusinessException 的写法、八处替换的位置、App 的�
 下周想提前知道的一件事：商品怎么才算「有主」。现在 product 表没有 seller_id，等于平台自营，可这是个二手交易平台，商品本来就该属于某个人。要动这一块，是不是又要做一次迁移、又要面对「已有的商品归谁」这种问题。
 
 W4 最大的缺口：订单没有状态。下单那一刻是什么样，它永远是什么样——不能取消、不能查进度、不能退货。这不是交易系统该有的样子，是个记账程序。另外五个缺口（商品没有卖家、数据库没有 CHECK 约束、测试会清空开发库、history 还在内存、没有分页）里，这个最卡住后面的事，所以今天下半场就做它。
+
+## Day 19
+
+今天做了什么：给 order 表加了 status 字段，一条 SQL 就够（因为有 DEFAULT 'CREATED'，不用像 Day 14 那样走三步）。Order 类加 status，toString 里带上，打印出来能看见 [CREATED] 或 [CANCELLED]。OrderRepository 重构成一个 BASE_SQL 常量加一个私有 runQuery，findByUserId 和 findById 共用那段折叠逻辑，另外新增 updateStatus。ProductRepository 加 addStock。OrderService 加 cancelOrder：查订单、验权限、验状态、逐条退库存、退钱、改状态，全在一个事务里。测试加三条，现在十条全绿。
+
+卡在哪里：三处。第一处是 cancelOrder 该写在哪个类，我一开始想的是 OrderRepository，因为它操作订单。后来搞清楚判据是两件事：方法里有 commit 和 rollback 的就是 Service，事务边界是业务概念；另外 cancelOrder 同时用了订单、商品、用户三个 Repository，如果塞进 OrderRepository，仓储之间就要互相依赖了。
+
+第二处是 findById 里我写成了 `WHERE order_id = ?`，因为 SELECT 里那句是 `o.id AS order_id`，我觉得名字对得上。ai 指出这个 order_id 根本解析不到那个别名——WHERE 比 SELECT 先执行，别名在那时候还不存在。它实际解析到的是 order_item 自己的 order_id 列。能跑通纯粹是因为 JOIN 条件 `oi.order_id = o.id` 强制这两列相等，所以过滤哪个都一样。改成 `WHERE o.id = ?` 了。这件事让我有点后怕：以后要是换成 LEFT JOIN，没明细的订单就会莫名其妙变成「订单不存在」。
+
+第三处是白名单和黑名单的写法。检验那道题我一开始觉得 `!"CREATED".equals(s)` 和 `!"CANCELLED".equals(s)` 只是「允许什么」和「禁止什么」的差别，结果算了一下发现后者是「只要不是已取消就拦」——已创建的订单反而取消不了，已取消的倒能再取消一次，两行全错。正确的黑名单是不带感叹号的 `"CANCELLED".equals(s)`。后来发现是任务单里那个示例写错了，我跟着绕了一圈。带不带感叹号完全是两回事，以后这类判断题得代进真值表算，不能凭名字看着像就并列。
+
+还没搞懂的：一是状态多了之后，那些转换规则写在哪。现在是硬编码在 cancelOrder 里的一句 if，如果有五种状态、十条规则，全写在 Service 里会不会太乱，是不是该有个地方集中定义「谁能到谁」。二是今天才知道有些类型在严格模式下加 NOT NULL 列会直接报错——datetime 就是，因为 MySQL 8 默认禁用了零日期。我原来以为「加 NOT NULL 列」要么成功要么失败，现在知道是「看类型」。
+
+ai帮了多少：整套代码骨架、cancelOrder 的结构、三条测试都是任务单给的。今天 ai 帮了两件事。一是实测了加 NOT NULL 列的隐式默认值——int 填 0、varchar 填空字符串、decimal 填 0.00、允许 NULL 的列填 NULL、datetime 直接报错。我当时答的是「不给默认值会填 NULL」，完全反了，看到那张实测的表才转过弯。二是指出 `WHERE order_id` 那个坑，不然我会一直以为自己写对了，因为测试是绿的。

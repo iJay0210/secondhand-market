@@ -151,4 +151,14 @@ public class ProductRepository {
                 rs.getInt("stock"),
                 rs.getString("status"));
     }
+    public void addStock(Connection conn, int productId, int qty) throws SQLException {
+        String sql = "UPDATE product SET stock = stock + ? WHERE id = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, qty);
+            ps.setInt(2, productId);
+            if (ps.executeUpdate() == 0) {
+                throw new BusinessException("商品不存在：id=" + productId);
+            }
+        }
+    }
 }

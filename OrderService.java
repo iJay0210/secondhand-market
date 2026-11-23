@@ -52,4 +52,38 @@ public class OrderService {
         return orders.findByUserId(userId);
     }
 
+    public void cancelOrder(int userId,int orderId){
+        try (Connection conn = DbUtil.getConnection()){
+            conn.setAutoCommit(false);
+            try {
+                Order o = orders.findById(conn,orderId);
+
+                if (o.getUserId() != userId) {
+                    throw new BusinessException("这不是你的订单：id=" + orderId);
+                }
+                if (!"CREATED".equals(o.getStatus())) {
+                    throw new BusinessException(
+                            "订单" + orderId + "当前状态是 " + o.getStatus() + "，不能取消");
+                }
+
+                for (OrderItem item : o.getItems()) {
+                    products.addStock(conn, item.getProductId(),item.getQty());
+                }
+
+                User u = users.findById(conn,userId);
+                u.setBalance(u.getBalance() + o.getTotal());
+                users.save(conn,u);
+
+                orders.updateStatus(conn,orderId,"CANCELLED");
+
+                conn.commit();
+            }catch (Exception e){
+                conn.rollback();
+                throw e;
+            }
+        }catch (SQLException e){
+            throw new RuntimeException("取消订单失败",e);
+        }
+    }
+
 }

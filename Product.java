@@ -41,6 +41,9 @@ public class Product {
     }
 
     public void setName(String name) {
+        if (name == null || name.trim().isEmpty()) {
+            throw new IllegalArgumentException("商品名不能为空");
+        }
         this.name = name;
     }
 

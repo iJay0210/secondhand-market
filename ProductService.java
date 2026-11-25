@@ -31,9 +31,32 @@ public class ProductService {
         repo.save(p);
     }
 
+    public void putOffSale(int id, int operatorId) {
+        Product p = requireOwner(id, operatorId);
+        p.setStatus("OFF_SALE");
+        repo.save(p);
+    }
+
     public void changePrice(int id,int operatorId,double newPrice){
         Product p = requireOwner(id, operatorId);
         p.setPrice(newPrice);
+        repo.save(p);
+    }
+    public void rename(int id,int operatorId,String newName){
+        if (newName == null || newName.trim().isEmpty()) {
+            throw new BusinessException("商品名不能为空");
+        }
+        Product p = requireOwner(id, operatorId);
+        p.setName(newName);
+        repo.save(p);
+    }
+
+    public void restock(int id,int operatorId,int addQty){
+        if (addQty <= 0) {
+            throw new BusinessException("补货数量必须大于0："+addQty);
+        }
+        Product p = requireOwner(id, operatorId);
+        p.setStock(p.getStock() + addQty);
         repo.save(p);
     }
 

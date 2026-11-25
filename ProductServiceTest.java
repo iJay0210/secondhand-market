@@ -104,4 +104,53 @@ public class ProductServiceTest {
 
         assertEquals(1, products.findMyProducts(seller.getId()).size(), "被拦住了，商品应该还在");
     }
+
+    @Test
+    @DisplayName("卖家能下架自己的商品")
+    void putOffSale_own(){
+        User seller = users.save(new User("卖家",0.0));
+        Product p = products.create("旧名字",2999.0, 5, seller.getId());
+
+        products.putOnSale(p.getId(), seller.getId());
+
+        products.putOffSale(p.getId(), seller.getId());
+
+        assertEquals("OFF_SALE",products.findById(p.getId()).getStatus());
+    }
+
+    @Test
+    @DisplayName("改名传空字符串：抛BusinessException, 名字不变")
+    void rename_emptyRejected(){
+        User seller = users.save(new User("卖家",0.0));
+        Product p = products.create("手机",2999.0, 5, seller.getId());
+
+        assertThrows(BusinessException.class,
+                () -> products.rename(p.getId(),seller.getId(),"   "));
+
+        assertEquals("手机",products.findById(p.getId()).getName(),"名字不该被清空");
+    }
+
+    @Test
+    @DisplayName("补货：库存加上去")
+    void restock_addsStock() {
+        User seller = users.save(new User("卖家", 0.0));
+        Product p = products.create("手机", 2999.0, 5, seller.getId());
+
+        products.restock(p.getId(), seller.getId(), 10);
+
+        assertEquals(15, products.findById(p.getId()).getStock(), "5 加 10 应该是 15");
+    }
+
+    @Test
+    @DisplayName("补货传负数：抛 BusinessException，库存不变")
+    void restock_negativeRejected() {
+        User seller = users.save(new User("卖家", 0.0));
+        Product p = products.create("手机", 2999.0, 5, seller.getId());
+
+        assertThrows(BusinessException.class,
+                () -> products.restock(p.getId(), seller.getId(), -100));
+
+        assertEquals(5, products.findById(p.getId()).getStock(), "库存不该被扣掉");
+    }
+
 }

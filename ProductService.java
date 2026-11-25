@@ -3,25 +3,42 @@ import java.util.List;
 public class ProductService {
     private final ProductRepository repo = new ProductRepository();
 
-    public Product create(String name,double price,int stock){
-        Product p = new Product(name,price,stock,"OFF_SALE");
+    private final UserRepository users = new UserRepository();
+    public Product create(String name,double price,int stock,int sellerId){
+        users.findById(sellerId);  //只为了校验卖家存在，不用它的返回值
+        Product p = new Product(name,price,stock,"OFF_SALE",sellerId);
         return repo.save(p);
     }
 
-    public void putOnSale(int id){
+    /** 查我发布的商品 */
+    public List<Product> findMyProducts(int sellerId) {
+        return repo.findBySellerId(sellerId);
+    }
+
+    /** 查商品并确认是本人的。不是本人的就抛 */
+    private Product requireOwner(int id, int operatorId) {
         Product p = repo.findById(id);
+        if (p.getSellerId() != operatorId) {
+            throw new BusinessException("这不是你的商品：id=" + id);
+        }
+        return p;
+    }
+
+
+    public void putOnSale(int id,int operatorId){
+        Product p = requireOwner(id, operatorId);
         p.setStatus("ON_SALE");
         repo.save(p);
     }
 
-    public void changePrice(int id,double newPrice){
-        Product p = repo.findById(id);
+    public void changePrice(int id,int operatorId,double newPrice){
+        Product p = requireOwner(id, operatorId);
         p.setPrice(newPrice);
         repo.save(p);
     }
 
-    public void delete(int id){
-        Product p = repo.findById(id);
+    public void delete(int id,int operatorId){
+        Product p = requireOwner(id, operatorId);
         if (p.getStock() > 0) {
             throw new BusinessException(
                     "库存还有" + p.getStock() + "件，不能删：" + p.getName());

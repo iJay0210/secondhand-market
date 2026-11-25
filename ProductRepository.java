@@ -57,8 +57,31 @@ public class ProductRepository {
         return p;
     }
 
+    public List<Product> findBySellerId(int sellerId) {
+        try (Connection conn = DbUtil.getConnection()) {
+            return findBySellerId(conn, sellerId);
+        } catch (SQLException e) {
+            throw new RuntimeException("查询商品失败", e);
+        }
+    }
+
+    public List<Product> findBySellerId(Connection conn, int sellerId) throws SQLException {
+        String sql = "SELECT id, name, price, stock, status, seller_id FROM product "
+                + "WHERE seller_id = ? ORDER BY id";
+        List<Product> list = new ArrayList<>();
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, sellerId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    list.add(toProduct(rs));
+                }
+            }
+        }
+        return list;
+    }
+
     public Product findById(Connection conn, int id) throws SQLException {
-        String sql = "SELECT id, name, price, stock, status FROM product WHERE id = ?";
+        String sql = "SELECT id, name, price, stock, status,seller_id FROM product WHERE id = ?";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, id);
             try (ResultSet rs = ps.executeQuery()) {
@@ -71,7 +94,7 @@ public class ProductRepository {
     }
 
     public List<Product> findAll(Connection conn) throws SQLException {
-        String sql = "SELECT id, name, price, stock, status FROM product ORDER BY id";
+        String sql = "SELECT id, name, price, stock, status,seller_id FROM product ORDER BY id";
         List<Product> list = new ArrayList<>();
         try (PreparedStatement ps = conn.prepareStatement(sql);
              ResultSet rs = ps.executeQuery()) {
@@ -112,17 +135,18 @@ public class ProductRepository {
     }
 
     private Product insert(Connection conn, Product p) throws SQLException {
-        String sql = "INSERT INTO product (name, price, stock, status) VALUES (?, ?, ?, ?)";
+        String sql = "INSERT INTO product (name, price, stock, status,seller_id) VALUES (?, ?, ?, ?, ?)";
         try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, p.getName());
             ps.setBigDecimal(2, BigDecimal.valueOf(p.getPrice()));
             ps.setInt(3, p.getStock());
             ps.setString(4, p.getStatus());
+            ps.setInt(5, p.getSellerId());
             ps.executeUpdate();
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 if (keys.next()) {
                     int id = keys.getInt(1);
-                    return new Product(id, p.getName(), p.getPrice(), p.getStock(), p.getStatus());
+                    return new Product(id, p.getName(), p.getPrice(), p.getStock(), p.getStatus(),p.getSellerId());
                 }
             }
         }
@@ -130,13 +154,14 @@ public class ProductRepository {
     }
 
     private void update(Connection conn, Product p) throws SQLException {
-        String sql = "UPDATE product SET name = ?, price = ?, stock = ?, status = ? WHERE id = ?";
+        String sql = "UPDATE product SET name = ?, price = ?, stock = ?, status = ?, seller_id = ? WHERE id = ?";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, p.getName());
             ps.setBigDecimal(2, BigDecimal.valueOf(p.getPrice()));
             ps.setInt(3, p.getStock());
             ps.setString(4, p.getStatus());
-            ps.setInt(5, p.getId());
+            ps.setInt(5, p.getSellerId());
+            ps.setInt(6, p.getId());
             if (ps.executeUpdate() == 0) {
                 throw new BusinessException("商品不存在：id=" + p.getId());
             }
@@ -149,7 +174,8 @@ public class ProductRepository {
                 rs.getString("name"),
                 rs.getBigDecimal("price").doubleValue(),
                 rs.getInt("stock"),
-                rs.getString("status"));
+                rs.getString("status"),
+                rs.getInt("seller_id"));
     }
     public void addStock(Connection conn, int productId, int qty) throws SQLException {
         String sql = "UPDATE product SET stock = stock + ? WHERE id = ?";

@@ -1,6 +1,6 @@
 public class Product {
     private final int id;
-
+    private final int sellerId;
   private String name;        // 商品名
   private double price;       // 单价
    private int stock;          // 库存
@@ -8,13 +8,16 @@ public class Product {
 
     @Override
     public String toString() {
-        return id + name + "（" + status + "），单价 " + price + "，库存 " + stock;
+        return id + name + "（" + status + "），单价 " + price
+                + "，库存 " + stock + "，卖家 #" + sellerId;
     }
 
     public String getName() { return name; }
     public double getPrice() { return price; }
     public int getStock() { return stock; }
     public String getStatus() { return status; }
+    public int getId() { return id; }
+    public int getSellerId() { return sellerId; }
 
     public void setStock(int stock) {
         if (stock < 0) {
@@ -41,16 +44,18 @@ public class Product {
         this.name = name;
     }
 
-    public Product(String name, double price, int stock, String status) {
+    public Product(String name, double price, int stock, String status, int sellerId) {
         this.id = 0;
+        this.sellerId = sellerId;
         setName(name);
         setPrice(price);
         setStock(stock);
         setStatus(status);
     }
-    public int getId() { return id; }
-    public Product(int id, String name, double price, int stock, String status) {
+
+    public Product(int id, String name, double price, int stock, String status,int sellerId) {
         this.id = id;
+        this.sellerId = sellerId;
         setName(name);
         setPrice(price);
         setStock(stock);

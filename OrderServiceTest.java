@@ -25,10 +25,11 @@ public class OrderServiceTest {
              Statement st = conn.createStatement()) {
             st.executeUpdate("DELETE FROM order_item");
             st.executeUpdate("DELETE FROM `order`");
+            st.executeUpdate("DELETE FROM product");     // ← 新增，商品引用用户，要先删
             st.executeUpdate("DELETE FROM `user`");
-            st.executeUpdate("INSERT INTO product (id, name, price, stock, status) "
-                    + "VALUES (1, '手机', 2999.00, 5, 'ON_SALE') "
-                    + "ON DUPLICATE KEY UPDATE price = 2999.00, stock = 5, status = 'ON_SALE'");
+            st.executeUpdate("INSERT INTO `user` (id, name, balance) VALUES (1, '卖家', 0.00)");
+            st.executeUpdate("INSERT INTO product (id, name, price, stock, status, seller_id) "
+                    + "VALUES (1, '手机', 2999.00, 5, 'ON_SALE', 1)");
         }
     }
 

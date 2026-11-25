@@ -24,7 +24,8 @@
 - [x] Day 18: W4 复盘与收口
 - [x] Day 19: 订单状态与取消
 - [x] Day 20: 商品的卖家归属
-- [ ] Day 21: 卖家管理自己的货
+- [x] Day 21: 卖家管理自己的货
+- [ ] Day 22: 搜索与分页
 
 ## 环境准备
 
@@ -131,7 +132,7 @@ java -jar lib\junit-platform-console-standalone-1.10.2.jar --class-path "out;lib
 
 `OrderServiceTest` 十条：正常下单、商品未上架、库存不足、余额不足、用户不存在、查两单、查空、取消订单、取消别人的、取消两次。
 
-`ProductServiceTest` 七条：建商品带卖家、卖家不存在、改自己的价、改别人的被拦、别人不能上架、别人不能删除、只查自己的商品。
+`ProductServiceTest` 十一条：建商品带卖家、卖家不存在、改自己的价、改别人的被拦、别人不能上架、别人不能删除、卖家能下架、改名、空名字被拦、补货、补货传负数被拦。
 
 注意：`@BeforeEach` 会**清空全部四张表**（`order_item`、`order`、`product`、`user`），所以**跑测试会清掉开发库里的所有数据**。真实项目用独立测试库隔离，这个项目目前还没做，跑之前先想清楚。
 
@@ -154,7 +155,8 @@ OrderRepository     order + order_item 表。插入订单、插入明细、按�
 业务层（管流程和规则，一句 SQL 都不写）：
 
 ```
-ProductService      发布、上架、改价、删除，都带 operatorId 做归属校验；查我发布的商品
+ProductService      发布、上架、下架、改价、删除、改名、补货，都带 operatorId 做归属校验；
+                    查我发布的商品
 OrderService        下单（四步写入同一事务）、取消订单（退库存退钱，同一事务）、查我的订单
 BusinessException   业务规则不允许时抛的异常。getMessage() 可以直接给用户看
 ```
@@ -179,7 +181,7 @@ OrderItem           订单明细。productName 是 JOIN 出来的，不来自表
 
 ```
 OrderServiceTest    JUnit 5。十条测试，@BeforeEach 清表后造一个卖家和一件商品
-ProductServiceTest  JUnit 5。七条测试，覆盖归属、权限、改名、补货
+ProductServiceTest  JUnit 5。十一条测试，覆盖归属、权限、下架、改名、补货
 HelloTest           JUnit 5。一个 1+1 的断言，只用来确认环境通了
 OrderTest           手工入口。下单、库存不足、余额不足、查订单
 App                 手工入口。商品的上架、下单、改价、删除、查我的订单

@@ -78,4 +78,30 @@ public class ProductServiceTest {
         assertEquals(2, products.findMyProducts(a.getId()).size(), "甲有两件");
         assertEquals(1, products.findMyProducts(b.getId()).size(), "乙只有一件");
     }
+
+    @Test
+    @DisplayName("别人不能上架：抛 BusinessException，状态保持 OFF_SALE")
+    void putOnSale_notMine() {
+        User seller = users.save(new User("卖家", 0.0));
+        User other = users.save(new User("路人", 0.0));
+        Product p = products.create("手机", 2999.0, 5, seller.getId());
+
+        assertThrows(BusinessException.class,
+                () -> products.putOnSale(p.getId(), other.getId()));
+
+        assertEquals("OFF_SALE", products.findById(p.getId()).getStatus(), "被拦住了，状态不该变");
+    }
+
+    @Test
+    @DisplayName("别人不能删除：抛 BusinessException，商品还在")
+    void delete_notMine() {
+        User seller = users.save(new User("卖家", 0.0));
+        User other = users.save(new User("路人", 0.0));
+        Product p = products.create("清仓商品", 100.0, 0, seller.getId());   // 库存 0，本来能删
+
+        assertThrows(BusinessException.class,
+                () -> products.delete(p.getId(), other.getId()));
+
+        assertEquals(1, products.findMyProducts(seller.getId()).size(), "被拦住了，商品应该还在");
+    }
 }

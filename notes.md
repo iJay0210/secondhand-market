@@ -240,3 +240,19 @@ W4 最大的缺口：订单没有状态。下单那一刻是什么样，它永�
 还没搞懂的：一是状态多了之后，那些转换规则写在哪。现在是硬编码在 cancelOrder 里的一句 if，如果有五种状态、十条规则，全写在 Service 里会不会太乱，是不是该有个地方集中定义「谁能到谁」。二是今天才知道有些类型在严格模式下加 NOT NULL 列会直接报错——datetime 就是，因为 MySQL 8 默认禁用了零日期。我原来以为「加 NOT NULL 列」要么成功要么失败，现在知道是「看类型」。
 
 ai帮了多少：整套代码骨架、cancelOrder 的结构、三条测试都是任务单给的。今天 ai 帮了两件事。一是实测了加 NOT NULL 列的隐式默认值——int 填 0、varchar 填空字符串、decimal 填 0.00、允许 NULL 的列填 NULL、datetime 直接报错。我当时答的是「不给默认值会填 NULL」，完全反了，看到那张实测的表才转过弯。二是指出 `WHERE order_id` 那个坑，不然我会一直以为自己写对了，因为测试是绿的。
+
+## Day 20
+
+今天做了什么：给 product 表加了 seller_id。这次迁移碰上一个新问题——product 表里没有任何卖家线索，回填不了。所以先造了一个「系统迁移占位」账号，把历史商品全挂给它，然后才走的加列、回填、体检、收紧、加外键那一套。代码上，Product 加了 sellerId 字段（两个构造方法都要改），ProductRepository 六处 SQL 全穿一遍（两处 SELECT、INSERT、UPDATE、toProduct），新增 findBySellerId。ProductService 加了 create 的卖家校验、changePrice 的权限检查、findMyProducts。App 整个重写，因为商品现在必须有主人才建得出来。最后删掉了六个 W1/W2 的老练习文件。
+
+卡在哪里：四处。第一处是「迁移」这个词我压根不懂，检验第一题完全无从答起，后来才明白它就是「结构变了，老数据要跟着搬过去」。这一卡反而让我搞懂了 Day 14 那六步为什么要那么走。
+
+第二处是 insert 的 SQL 我改了列名却没改占位符——列是五个，VALUES 里还是四个问号。跑起来报 Parameter index out of range (5 > number of parameters, which is 4)，我盯着那句话看了半天才对上调。
+
+第三处是 findBySellerId，我把 ps 和 rs 塞进了同一个 try 括号里，结果 setInt 没地方写。后来才知道 try 括号里两个资源是依次初始化的，中间插不进语句，要写成嵌套的两层 try。
+
+第四处最隐蔽：OrderServiceTest 的 setUp 里还在 DELETE FROM user，但 product 现在引用着 user，十条测试全红。我改 ProductServiceTest 的时候加了 DELETE FROM product，却忘了 OrderServiceTest 里有一份一模一样的删表逻辑。
+
+还没搞懂的：Product 的构造方法现在五个参数了，Order 也是五个。传的时候很容易顺序搞错（尤其两个 int 挨着的那种），有没有更好的写法。
+
+ai帮了多少：迁移的三个方案是它摆出来的（造占位账号 / 允许 NULL / 删掉老数据），我选了第一个。代码骨架是任务单给的。今天两个真 bug 是它跑起来抓到的——insert 的占位符和 findBySellerId 的 setInt，这两处编译都过，只有真跑才会炸。另外「App 里只有一个用户，权限检查等于没写」这句也是它点出来的，我原来没想到。

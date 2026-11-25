@@ -23,7 +23,8 @@
 - [x] Day 17: 退役 buy 与统一业务异常
 - [x] Day 18: W4 复盘与收口
 - [x] Day 19: 订单状态与取消
-- [ ] Day 20: 商品的卖家归属
+- [x] Day 20: 商品的卖家归属
+- [ ] Day 21: 卖家管理自己的货
 
 ## 环境准备
 
@@ -36,21 +37,23 @@ CREATE DATABASE IF NOT EXISTS secondhand_market
 
 USE secondhand_market;
 
-CREATE TABLE product (
-    id      INT           NOT NULL AUTO_INCREMENT,
-    name    VARCHAR(100)  NOT NULL,
-    price   DECIMAL(10,2) NOT NULL,
-    stock   INT           NOT NULL DEFAULT 0,
-    status  VARCHAR(20)   NOT NULL DEFAULT 'OFF_SALE',
-    PRIMARY KEY (id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
 CREATE TABLE `user` (
     id         INT           NOT NULL AUTO_INCREMENT,
     name       VARCHAR(50)   NOT NULL,
     balance    DECIMAL(10,2) NOT NULL DEFAULT 0,
     created_at DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE product (
+    id        INT           NOT NULL AUTO_INCREMENT,
+    name      VARCHAR(100)  NOT NULL,
+    price     DECIMAL(10,2) NOT NULL,
+    stock     INT           NOT NULL DEFAULT 0,
+    status    VARCHAR(20)   NOT NULL DEFAULT 'OFF_SALE',
+    seller_id INT           NOT NULL,
+    PRIMARY KEY (id),
+    CONSTRAINT fk_product_seller FOREIGN KEY (seller_id) REFERENCES `user` (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE `order` (
@@ -75,7 +78,7 @@ CREATE TABLE order_item (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 ```
 
-`product` 和 `user` 互不依赖，谁先谁后都行；`order` 要引用 `user`，`order_item` 要引用 `order` 和 `product`，所以这两张必须放后面。`order` 和 `user` 都是 MySQL 的关键字，必须用反引号。`ENGINE=InnoDB` 不能省——另一常见的 MyISAM 不支持事务和外键，换过去会让 `commit` 和 `rollback` 静默失效。
+`user` 必须最先建——`product` 和 `order` 都引用它。`order_item` 引用 `order` 和 `product`，所以放最后。建表顺序永远跟着外键走：被引用的先建，引用的后建。`order` 和 `user` 都是 MySQL 的关键字，必须用反引号。`ENGINE=InnoDB` 不能省——另一常见的 MyISAM 不支持事务和外键，换过去会让 `commit` 和 `rollback` 静默失效。
 
 外键约束都起了名字（`fk_` 前缀 + 「子表_父表」），报错时能一眼看出是哪条关系被违反。
 
@@ -119,14 +122,20 @@ java App
 
 ```bash
 javac -encoding UTF-8 -cp "lib\mysql-connector-j-8.0.33.jar;lib\junit-platform-console-standalone-1.10.2.jar" -d out *.java
+
 java -jar lib\junit-platform-console-standalone-1.10.2.jar --class-path "out;lib\mysql-connector-j-8.0.33.jar" --select-class OrderServiceTest
+java -jar lib\junit-platform-console-standalone-1.10.2.jar --class-path "out;lib\mysql-connector-j-8.0.33.jar" --select-class ProductServiceTest
 ```
 
-或者在 IDEA 里点类名旁边的绿三角，跟跑 `main` 一样。
+把 `--select-class XXX` 换成 `--scan-class-path`，就能一次跑全部测试类。在 IDEA 里也可以直接点类名旁的绿三角。
 
-`OrderServiceTest` 有六条测试，覆盖正常下单、库存不足、余额不足、用户不存在、查两单、查空。
+`OrderServiceTest` 十条：正常下单、商品未上架、库存不足、余额不足、用户不存在、查两单、查空、取消订单、取消别人的、取消两次。
 
-注意：`@BeforeEach` 会清空 `order_item`、`order`、`user` 三张表（`product` 只重置 `stock`）。**跑测试会清掉开发库里的交易数据。** 真实项目用独立测试库隔离，这个项目目前还没做，跑之前先想清楚。
+`ProductServiceTest` 七条：建商品带卖家、卖家不存在、改自己的价、改别人的被拦、别人不能上架、别人不能删除、只查自己的商品。
+
+注意：`@BeforeEach` 会**清空全部四张表**（`order_item`、`order`、`product`、`user`），所以**跑测试会清掉开发库里的所有数据**。真实项目用独立测试库隔离，这个项目目前还没做，跑之前先想清楚。
+
+删表顺序必须是 `order_item → order → product → user`，反了会被外键拦住（`DELETE FROM user` 时 `product` 还指着它）。
 
 ## 代码结构
 
@@ -134,19 +143,23 @@ java -jar lib\junit-platform-console-standalone-1.10.2.jar --class-path "out;lib
 
 ```
 DbUtil              读 db.properties，给出 Connection
-ProductRepository   product 表。五个方法各两个版本：自己开连接的，和接收外部 Connection 的
-UserRepository      user 表。目前只有 save 和 findById
+ProductRepository   product 表。新增、改、删、按 id 查、按卖家查、全查、计数、
+                    扣库存（带 stock >= ? 条件）、加库存
+UserRepository      user 表。只有 save 和 findById
 OrderRepository     order + order_item 表。插入订单、插入明细、按用户查订单、按 id 查单张、改状态
 ```
+
+大部分方法有两个版本：自己开连接的（给不用事务的调用方），和接收外部 Connection 的（给需要凑一个事务的调用方）。
 
 业务层（管流程和规则，一句 SQL 都不写）：
 
 ```
-ProductService      商品的上架、改价、删除。买货不在这里，见下面
+ProductService      发布、上架、改价、删除，都带 operatorId 做归属校验；查我发布的商品
 OrderService        下单（四步写入同一事务）、取消订单（退库存退钱，同一事务）、查我的订单
-BuyChecker          能不能买的三条判断
 BusinessException   业务规则不允许时抛的异常。getMessage() 可以直接给用户看
 ```
+
+`ProductService` 里有个私有的 `requireOwner(id, operatorId)`：查商品并确认是本人的，不是就抛。所有改商品的方法都先过它，避免同三行 if 抄五遍。
 
 下单只有一个入口：`OrderService.placeOrder`。W2 时期的 `ProductService.buy` 已在 Day 17 删除——它只扣库存不改余额、不写订单，而且失败时返回 boolean 不报错，会留下「货出去了钱没收」的错账。
 
@@ -154,6 +167,7 @@ BusinessException   业务规则不允许时抛的异常。getMessage() 可以�
 
 ```
 Product             商品。id 由数据库生成，用双构造 + isNew() 区分「已入库」和「未入库」
+                    有 sellerId（卖家），所有改商品的操作都要校验归属
 User                用户。同样的双构造套路
 Order               订单头。内含 List<OrderItem>
 OrderItem           订单明细。productName 是 JOIN 出来的，不来自表字段
@@ -164,7 +178,8 @@ OrderItem           订单明细。productName 是 JOIN 出来的，不来自表
 测试与入口：
 
 ```
-OrderServiceTest    JUnit 5。十条测试，@BeforeEach 每条开始前清表并重置库存
+OrderServiceTest    JUnit 5。十条测试，@BeforeEach 清表后造一个卖家和一件商品
+ProductServiceTest  JUnit 5。七条测试，覆盖归属、权限、改名、补货
 HelloTest           JUnit 5。一个 1+1 的断言，只用来确认环境通了
 OrderTest           手工入口。下单、库存不足、余额不足、查订单
 App                 手工入口。商品的上架、下单、改价、删除、查我的订单

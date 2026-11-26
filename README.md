@@ -25,7 +25,8 @@
 - [x] Day 19: 订单状态与取消
 - [x] Day 20: 商品的卖家归属
 - [x] Day 21: 卖家管理自己的货
-- [ ] Day 22: 搜索与分页
+- [x] Day 22: 搜索与分页
+- [ ] Day 23: W5 复盘
 
 ## 环境准备
 
@@ -132,9 +133,9 @@ java -jar lib\junit-platform-console-standalone-1.10.2.jar --class-path "out;lib
 
 `OrderServiceTest` 十条：正常下单、商品未上架、库存不足、余额不足、用户不存在、查两单、查空、取消订单、取消别人的、取消两次。
 
-`ProductServiceTest` 十一条：建商品带卖家、卖家不存在、改自己的价、改别人的被拦、别人不能上架、别人不能删除、卖家能下架、改名、空名字被拦、补货、补货传负数被拦。
+`ProductServiceTest` 十八条：建商品带卖家、卖家不存在、改自己的价、改别人的被拦、别人不能上架、别人不能删除、卖家能下架、改名、空名字被拦、补货、补货传负数被拦，另有六条搜索：关键词、分页、最后一页不满、搜不到、价格区间、注入串当普通文字。
 
-注意：`@BeforeEach` 会**清空全部四张表**（`order_item`、`order`、`product`、`user`），所以**跑测试会清掉开发库里的所有数据**。真实项目用独立测试库隔离，这个项目目前还没做，跑之前先想清楚。
+全项目共 29 条（18 + 10 + HelloTest 的 1 条）。注意：`@BeforeEach` 会**清空全部四张表**（`order_item`、`order`、`product`、`user`），所以**跑测试会清掉开发库里的所有数据**。真实项目用独立测试库隔离，这个项目目前还没做，跑之前先想清楚。
 
 删表顺序必须是 `order_item → order → product → user`，反了会被外键拦住（`DELETE FROM user` 时 `product` 还指着它）。
 
@@ -148,6 +149,9 @@ ProductRepository   product 表。新增、改、删、按 id 查、按卖家查
                     扣库存（带 stock >= ? 条件）、加库存
 UserRepository      user 表。只有 save 和 findById
 OrderRepository     order + order_item 表。插入订单、插入明细、按用户查订单、按 id 查单张、改状态
+
+                     ProductRepository 的搜索：search（取一页）、countSearch（数总数），
+                     两者共用私有的 buildWhere 拼 WHERE、bind 按顺序绑参数
 ```
 
 大部分方法有两个版本：自己开连接的（给不用事务的调用方），和接收外部 Connection 的（给需要凑一个事务的调用方）。
@@ -156,7 +160,7 @@ OrderRepository     order + order_item 表。插入订单、插入明细、按�
 
 ```
 ProductService      发布、上架、下架、改价、删除、改名、补货，都带 operatorId 做归属校验；
-                    查我发布的商品
+                    查我发布的商品；search 按条件搜索并分页
 OrderService        下单（四步写入同一事务）、取消订单（退库存退钱，同一事务）、查我的订单
 BusinessException   业务规则不允许时抛的异常。getMessage() 可以直接给用户看
 ```
@@ -173,6 +177,8 @@ Product             商品。id 由数据库生成，用双构造 + isNew() 区�
 User                用户。同样的双构造套路
 Order               订单头。内含 List<OrderItem>
 OrderItem           订单明细。productName 是 JOIN 出来的，不来自表字段
+ProductQuery        搜索条件 + 分页参数。字段为 null 表示这一条不限
+Page<T>             一页数据 + 总数。泛型，以后可以有 Page<Order>
 ```
 
 查询订单时的关键一步：一次 JOIN 返回的是扁平行，同一个订单号会重复多次，所以在 `OrderRepository.findByUserId` 里用 `LinkedHashMap` 按订单号折叠成一个订单对象。用 `LinkedHashMap` 而不是 `HashMap`，是为了保住 SQL 里 `ORDER BY` 排好的顺序。
@@ -181,7 +187,7 @@ OrderItem           订单明细。productName 是 JOIN 出来的，不来自表
 
 ```
 OrderServiceTest    JUnit 5。十条测试，@BeforeEach 清表后造一个卖家和一件商品
-ProductServiceTest  JUnit 5。十一条测试，覆盖归属、权限、下架、改名、补货
+ProductServiceTest  JUnit 5。十八条测试，覆盖归属、权限、下架、改名、补货、搜索、分页
 HelloTest           JUnit 5。一个 1+1 的断言，只用来确认环境通了
 OrderTest           手工入口。下单、库存不足、余额不足、查订单
 App                 手工入口。商品的上架、下单、改价、删除、查我的订单

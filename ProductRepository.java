@@ -187,4 +187,63 @@ public class ProductRepository {
             }
         }
     }
+
+    public List<Product> search(Connection conn,ProductQuery q) throws SQLException {
+        List<Object> params = new ArrayList<>();
+        String sql = "SELECT id, name, price, stock, status, seller_id FROM product"
+                + buildWhere(q, params)
+                + " ORDER BY id LIMIT ? OFFSET ?";
+        params.add(q.getPageSize());
+        params.add((q.getPage() - 1) * q.getPageSize());
+
+        List<Product> list = new ArrayList<>();
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            bind(ps, params);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    list.add(toProduct(rs));
+                }
+            }
+        }
+        return list;
+    }
+
+    public int countSearch(Connection conn,ProductQuery q) throws SQLException {
+        List<Object> params = new ArrayList<>();
+        String sql = "SELECT COUNT(*) FROM product" + buildWhere(q, params);
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            bind(ps, params);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : 0;
+            }
+        }
+    }
+
+    private String buildWhere(ProductQuery q, List<Object> params) {
+        StringBuilder where = new StringBuilder(" WHERE 1 = 1");
+
+        if (q.getKeyword() != null &&  !q.getKeyword().trim().isEmpty()) {
+            where.append(" AND name LIKE ?");
+            params.add("%" + q.getKeyword().trim() + "%");
+        }
+        if (q.getMinPrice() != null) {
+            where.append(" AND price >= ?");
+            params.add(q.getMinPrice());
+        }
+        if (q.getMaxPrice() != null) {
+            where.append(" AND price <= ?");
+            params.add(q.getMaxPrice());
+        }
+        if (q.getSellerId() != null) {
+            where.append(" AND seller_id = ?");
+            params.add(q.getSellerId());
+        }
+        return where.toString();
+    }
+
+    private void bind(PreparedStatement ps, List<Object> params) throws SQLException {
+        for (int i = 0; i < params.size(); i++) {
+            ps.setObject(i + 1, params.get(i));
+        }
+    }
 }

@@ -1,3 +1,5 @@
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.util.List;
 
 public class ProductService {
@@ -77,6 +79,24 @@ public class ProductService {
     public List<Product> listAll(){
         return repo.findAll();
     }
+
+    /** 按条件搜索 + 分页 */
+    public Page<Product> search(ProductQuery q) {
+        if (q.getPage() < 1) {
+            q.setPage(1);
+        }
+        if (q.getPageSize() < 1 || q.getPageSize() > 100) {
+            q.setPageSize(10);          // 防止有人一次要一万条
+        }
+        try (Connection conn = DbUtil.getConnection()) {
+            List<Product> items = repo.search(conn, q);
+            int total = repo.countSearch(conn, q);
+            return new Page<>(items, total, q.getPage(), q.getPageSize());
+        } catch (SQLException e) {
+            throw new RuntimeException("搜索商品失败", e);
+        }
+    }
+
 
 
 }

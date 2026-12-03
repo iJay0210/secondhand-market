@@ -7,7 +7,7 @@ import java.util.Map;
 
 public class OrderRepository {
 
-    private static final String BASE_SQL = "SELECT o.id AS order_id, o.user_id, o.total, o.created_at, o.status, "
+    private static final String BASE_SQL = "SELECT o.id AS order_id, o.user_id, o.seller_id, o.total, o.created_at, o.status, "
             + "oi.product_id, oi.qty, oi.unit_price, p.name AS product_name "
             + "FROM `order` o "
             + "JOIN order_item oi ON oi.order_id = o.id "
@@ -59,6 +59,7 @@ public class OrderRepository {
                         o = new Order(
                                 orderId,
                                 rs.getInt("user_id"),
+                                rs.getInt("seller_id"),
                                 rs.getBigDecimal("total").doubleValue(),
                                 rs.getString("created_at"),
                                 rs.getString("status"));
@@ -75,11 +76,12 @@ public class OrderRepository {
         return new ArrayList<>(byId.values());
     }
 
-    public int insertOrder(Connection conn,int userId,double total)throws SQLException {
-        String sql = "INSERT INTO `order` (user_id, total) VALUES (?, ?)";
+    public int insertOrder(Connection conn,int userId,int sellerId,double total)throws SQLException {
+        String sql = "INSERT INTO `order` (user_id,seller_id, total) VALUES (?, ?, ?)";
         try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             ps.setInt(1, userId);
-            ps.setBigDecimal(2, BigDecimal.valueOf(total));
+            ps.setInt(2, sellerId);
+            ps.setBigDecimal(3, BigDecimal.valueOf(total));
             ps.executeUpdate();
             try (ResultSet rs = ps.getGeneratedKeys()) {
                 if (rs.next()) {
@@ -99,5 +101,17 @@ public class OrderRepository {
             ps.setBigDecimal(4, BigDecimal.valueOf(unitPrice));
             ps.executeUpdate();
         }
+    }
+
+    public List<Order> findBySellerId(int sellerId) {
+        try (Connection conn = DbUtil.getConnection()) {
+            return findBySellerId(conn, sellerId);
+        } catch (SQLException e) {
+            throw new RuntimeException("查询订单失败", e);
+        }
+    }
+
+    public List<Order> findBySellerId(Connection conn, int sellerId) throws SQLException {
+        return runQuery(conn, BASE_SQL + "WHERE o.seller_id = ? ORDER BY o.id DESC, oi.id", sellerId);
     }
 }

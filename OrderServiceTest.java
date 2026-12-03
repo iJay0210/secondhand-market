@@ -14,12 +14,15 @@ public class OrderServiceTest {
     private OrderService service;
     private UserRepository users;
     private ProductRepository products;
+    private ProductService productSvc;
+
 
     @BeforeEach
     void setUp() throws Exception {
         service = new OrderService();
         users = new UserRepository();
         products = new ProductRepository();
+        productSvc = new ProductService();
 
         try (Connection conn = DbUtil.getConnection();
              Statement st = conn.createStatement()) {
@@ -156,4 +159,85 @@ public class OrderServiceTest {
         assertEquals(5, products.findById(1).getStock(), "第二次取消被拦住，库存还是 5");
         assertEquals(10000.00, users.findById(u.getId()).getBalance(), 0.001, "不能退两次钱");
     }
+
+    @Test
+    @DisplayName("下单时把卖家记进订单")
+    void placeOrder_recordsSeller() {
+        User seller = users.save(new User("卖家", 0.0));
+        User buyer = users.save(new User("买家", 10000.00));
+        Product p = productSvc.create("手机", 2999.0, 5, seller.getId());
+        productSvc.putOnSale(p.getId(), seller.getId());
+
+        service.placeOrder(buyer.getId(), p.getId(), 1);
+
+        assertEquals(seller.getId(),
+                service.findMyOrders(buyer.getId()).get(0).getSellerId(),
+                "订单上的卖家应该是商品的卖家");
+    }
+
+    @Test
+    @DisplayName("卖家能查到自己收到的订单，看不到别人的")
+    void findMySoldOrders_onlyMine() {
+        User a = users.save(new User("卖家甲", 0.0));
+        User b = users.save(new User("卖家乙", 0.0));
+        User buyer = users.save(new User("买家", 10000.00));
+
+        Product pa = productSvc.create("甲的货", 100.0, 5, a.getId());
+        Product pb = productSvc.create("乙的货", 200.0, 5, b.getId());
+        productSvc.putOnSale(pa.getId(), a.getId());
+        productSvc.putOnSale(pb.getId(), b.getId());
+
+        service.placeOrder(buyer.getId(), pa.getId(), 1);
+        service.placeOrder(buyer.getId(), pb.getId(), 1);
+
+        assertEquals(1, service.findMySoldOrders(a.getId()).size(), "甲只收到一单");
+        assertEquals("甲的货",
+                service.findMySoldOrders(a.getId()).get(0).getItems().get(0).getProductName());
+    }
+
+    @Test
+    @DisplayName("卖家确认收款：CREATED 变 PAID")
+    void confirmPayment_ok() {
+        User seller = users.save(new User("卖家", 0.0));
+        User buyer = users.save(new User("买家", 10000.00));
+        Product p = productSvc.create("手机", 2999.0, 5, seller.getId());
+        productSvc.putOnSale(p.getId(), seller.getId());
+        int orderId = service.placeOrder(buyer.getId(), p.getId(), 1);
+
+        service.confirmPayment(seller.getId(), orderId);
+
+        assertEquals("PAID", service.findMySoldOrders(seller.getId()).get(0).getStatus());
+    }
+
+    @Test
+    @DisplayName("买家不能替卖家确认收款")
+    void confirmPayment_notMine() {
+        User seller = users.save(new User("卖家", 0.0));
+        User buyer = users.save(new User("买家", 10000.00));
+        Product p = productSvc.create("手机", 2999.0, 5, seller.getId());
+        productSvc.putOnSale(p.getId(), seller.getId());
+        int orderId = service.placeOrder(buyer.getId(), p.getId(), 1);
+
+        assertThrows(BusinessException.class,
+                () -> service.confirmPayment(buyer.getId(), orderId));
+
+        assertEquals("CREATED",
+                service.findMyOrders(buyer.getId()).get(0).getStatus(),
+                "被拦住了，状态不该变");
+    }
+
+    @Test
+    @DisplayName("已确认收款的订单不能重复确认")
+    void confirmPayment_twice() {
+        User seller = users.save(new User("卖家", 0.0));
+        User buyer = users.save(new User("买家", 10000.00));
+        Product p = productSvc.create("手机", 2999.0, 5, seller.getId());
+        productSvc.putOnSale(p.getId(), seller.getId());
+        int orderId = service.placeOrder(buyer.getId(), p.getId(), 1);
+        service.confirmPayment(seller.getId(), orderId);
+
+        assertThrows(BusinessException.class,
+                () -> service.confirmPayment(seller.getId(), orderId));
+    }
+
 }

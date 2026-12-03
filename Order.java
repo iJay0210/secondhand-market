@@ -4,20 +4,25 @@ import java.util.List;
 public class Order {
     private final int id;
     private final int userId;
+    private final int sellerId;
     private final double total;
     private final String createdAt;
     private final String status;
     private final List<OrderItem> items = new ArrayList<>();
 
 
-    public Order(int id, int userId, double total, String createdAt,String status) {
+    public Order(int id, int userId,int sellerId, double total, String createdAt,String status) {
         this.id = id;
         this.userId = userId;
+        this.sellerId = sellerId;
         this.total = total;
         this.createdAt = createdAt;
         this.status = status;
     }
 
+    public int getSellerId() {
+        return sellerId;
+    }
     public int getId() {return id;}
     public int getUserId() {return userId;}
     public double getTotal() {return total;}

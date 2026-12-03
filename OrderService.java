@@ -25,7 +25,7 @@ public class OrderService {
                             "余额不足：需要 " + total + "，只有 " + u.getBalance());
                 }
 
-                int orderId = orders.insertOrder(conn, userId, total);        // ← 改成订单仓
+                int orderId = orders.insertOrder(conn, userId, p.getSellerId(), total);        // ← 改成订单仓
                 orders.insertItem(conn, orderId, productId, qty, p.getPrice());
 
                 if (!products.deductStock(conn, productId, qty)) {
@@ -50,6 +50,38 @@ public class OrderService {
 
     public List<Order> findMyOrders(int userId){
         return orders.findByUserId(userId);
+    }
+
+    /** 查我卖出去的订单 */
+    public List<Order> findMySoldOrders(int sellerId) {
+        return orders.findBySellerId(sellerId);
+    }
+
+    public void confirmPayment(int sellerId,int orderId) {
+        try (Connection conn = DbUtil.getConnection()){
+            conn.setAutoCommit(false);
+            try {
+                Order o = orders.findById(conn,orderId);
+
+                if (o.getSellerId() != sellerId) {
+                    throw new BusinessException("这不是你的订单：id="+orderId);
+                }
+                if (!"CREATED".equals(o.getStatus())) {
+                    throw new BusinessException(
+                            "订单" + orderId + "当前状态是 "  + o.getStatus() + ",不能确认收款"
+                    );
+                }
+
+                orders.updateStatus(conn,orderId,"PAID");
+
+                conn.commit();
+            }catch (Exception e){
+                conn.rollback();
+                throw e;
+            }
+        }catch (SQLException e){
+            throw new RuntimeException("确认收款失败",e);
+        }
     }
 
     public void cancelOrder(int userId,int orderId){

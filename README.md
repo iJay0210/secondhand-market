@@ -44,8 +44,14 @@
 ### 第二阶段：Spring Boot 重构（2026.12 起）
 
 - [x] 阶段 0: 骨架与目录（pom、启动类、ping 接口）
-- [ ] 阶段 0 剩余: 搬 common 与 config
+- [x] 阶段 0 剩余: 搬 common 与 config
 - [ ] 阶段 1: 实体、Mapper、SQL 搬家
+      - [x] 四个实体（Product、User、Order、OrderItem）
+      - [x] 四个 Mapper + @MapperScan
+      - [x] ProductMapperTest 两条测试（查询映射、主键回填）
+      - [ ] search 动态查询搬进 XML 的 &lt;where&gt;
+      - [ ] 订单三表 JOIN 用 &lt;collection&gt; 折叠
+      - [ ] UserMapper / OrderMapper 的自定义方法
 - [ ] 阶段 2: Service 与事务
 - [ ] 阶段 3: JWT 登录鉴权
 - [ ] 阶段 4: Controller 与接口

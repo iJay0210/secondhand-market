@@ -383,32 +383,67 @@ ai 翻了我以前的项目 `D://2026summer//web-common`，里面已经有 `Resu
 
 **ai帮了多少**：五份 JD 是它查的，「这类岗位本质是后端 + AI」这个判断是它给的，「4 个月不是 18 个月」这个倒排也是它算的。三个环境坑都是它定位的——其中 `.iml` 那个，它是直接读文件读出来的，我盯着 IDEA 界面看了半天没看出问题在哪。路线两次修正，一次它提的，一次我反驳的。
 
-## 阶段 1 · 实体与第一个 Mapper
+## 踩坑档案 · IDEA 的 .iml 与「根目录当源码根」
 
-今天做了什么：四个实体（Product、User、Order、OrderItem）和四个 Mapper 建起来了，启动类加了 `@MapperScan`，写了两条测试验证链路——查得到、写得进。两条都绿。
+单独拆一节，因为这是工具层面的坑，跟哪天做什么无关，以后换个项目还会遇到。
 
-**但今天大部分时间没花在写代码上。**
+**现象**：测试类写好了，`import org.junit.jupiter.api.Test` 报「程序包不存在」，一共九个错。但文件明明就在 `src/test/java` 下，`pom.xml` 里 `spring-boot-starter-test` 的 `<scope>test</scope>` 也没写错。
 
-一个 IDEA 配置问题折腾了整个下午。测试类写好之后，`import org.junit.jupiter.api.Test` 报「程序包不存在」，一共九个错。查了半天，根因在 `secondhand-market.iml` 里一条配置：
+**根因**：`secondhand-market.iml` 里有这一条
 
 ```xml
 <sourceFolder url="file://$MODULE_DIR$" isTestSource="false" />
 ```
 
-把**整个项目根目录**当成了主源码根。于是 `src/test/java` 下的文件同时拥有「测试源」和「主源码」两个身份，冲突时按主源码算，拿不到 test scope 的 JUnit。
+它把**整个项目根目录**当成了主源码根。`src/test/java` 在根目录里面，被它递归包含，于是那个测试文件同时拥有「测试源」和「主源码」两个身份——冲突时按主源码算，而主源码看不到 test scope 的依赖。
 
-这个坑其实是昨天那个的延续。昨天我把根目录那 21 个文件挪进 `legacy` 并排除，症状消失了，**但配置没改**。今天测试文件回到 `src/test/java`，立刻又撞上同一个。
+**为什么拖了两天才解决**：昨天我把根目录那 21 个文件挪进 `legacy` 并排除，症状消失了，但那条配置一个字没动。今天测试文件回到 `src/test/java`，立刻原样复发。**挪文件只是让症状看不见，配置才是病根。**
 
-最后怎么解决的：删掉 `.iml`，关闭项目再重新打开，让 IDEA 从 `pom.xml` 重新生成。新的模块配置里 `src/main/java` 和 `src/test/java` 是分开声明的，那条「整个根目录」没了，测试类的红全部消失。
+**解法**：关闭项目 → 删掉 `secondhand-market.iml` → 重新打开，让 IDEA 从 `pom.xml` 重新生成一份。新配置里 `src/main/java`、`src/main/resources`、`src/test/java`、`src/test/resources` 是分开声明的，那条「整个根目录」没了，红全部消失。
 
-顺带搞懂一件事：IDEA 2026 把模块配置存在**项目外面**——`AppData\Local\JetBrains\IntelliJIdea2026.2\projects\<项目名>.<哈希>\external_build_system\modules\`，项目里的 `.iml` 只存「额外元素」。所以光删项目里的文件不够，得让它整体重建。
+**顺带搞懂的机制**：IDEA 2026 把模块配置存在**项目外面**——
 
-第二件事：测试文件一开始放错了地方，我建的时候放进了 `src/main/java/com/jay/market/mapper/`。挪到 `src/test/java` 才对。**Maven 用目录区分依赖可见性，不看文件名、也不看注解**——叫 `ProductMapperTest`、加 `@SpringBootTest` 都没用，位置不对就是主源码。
+```
+AppData\Local\JetBrains\IntelliJIdea2026.2\projects\<项目名>.<哈希>\external_build_system\modules\
+```
 
-第三件事：三个实体的字段跟数据库表对不上，一共六处，全是「编译过、运行炸」的类型。User 里有个 `history` 字段表里根本没这列（Day 7 内存版时代的遗留）；`createAt` 少写了一个 d，数据库列是 `created_at`，驼峰应该是 `createdAt`；Order 的 `status` 用了 Integer 但数据库是 varchar(20)；OrderItem 的 `productName` 是 JOIN 出来的没加 `@TableField(exist = false)`；OrderItem 缺 `id` 主键；OrderItem 缺 `orderId`。
+项目里的 `.iml` 只存「额外元素」（`AdditionalModuleElements`），`misc.xml` 里那句 `<option name="ExternalStorageConfigurationManager" enabled="true"/>` 决定了这一点。
 
-这些错误的共同点是**编译器全放行**。只有真正生成 SQL 打到数据库才暴露。所以「编译通过」在 MyBatis 项目里说明不了什么，得写个冒烟测试四个 Mapper 各查一次才算数。
+**所以有两个反直觉的地方**：一是改配置不能只盯项目里的 `.iml`，真正的配置在 AppData 下；二是那条错误的根目录配置**在 Project Structure 界面里根本看不到**——因为 UI 显示的是 Maven 导入的那份，`AdditionalModuleElements` 是叠加上去的隐藏层。这也是我当时在界面上找了半天没找到的原因。
 
-还没搞懂的：`@TableField(exist = false)` 的边界在哪——除了 List 和 JOIN 出来的字段，还有什么情况该用。另外时间字段到底该用 `LocalDateTime` 还是 `String`，我现在两个实体用 LocalDateTime，但 legacy 里原来是 String，不确定真实项目里哪种更常见。
+**下次再遇到怎么判断**：IDEA 报「XX 包不存在」，如果代码和依赖都确认没问题，先怀疑 source root 配错，而不是怀疑依赖没下载。直接去 `external_build_system\modules\` 下看真实配置，比在界面上翻快得多。
 
-ai帮了多少：`.iml` 那个问题的定位是它做的——它直接读了磁盘文件（包括 AppData 下的外部配置），我盯着 IDEA 界面看了半天没找到。六处实体错误也是它对着 `SHOW COLUMNS` 的输出逐列核出来的，我自己只看到「代码写完了」。路线今天没动，照着阶段 1 走。
+**根上的原因**：这个项目是「先有普通 Java 项目、后加 pom.xml」，IDEA 把两套模块配置叠在了一起。新建项目用 **File → New → Project → Spring Boot** 一开始就是对的，不会有这个坑。
+
+## 阶段 1 · 实体与第一个 Mapper
+
+今天做了什么：四个实体（Product、User、Order、OrderItem）和四个 Mapper 建起来了，启动类加了 `@MapperScan`，写了两条测试验证链路——查得到、写得进。两条都绿。
+
+**但今天大部分时间没花在写代码上**，都耗在上面那个 `.iml` 的问题上了。
+
+**第一件事：测试文件放错了地方。**
+
+我建测试类的时候放进了 `src/main/java/com/jay/market/mapper/`，报的还是同一批「JUnit 包不存在」。挪到 `src/test/java` 才对。
+
+这件事让我记住一句：**Maven 用目录区分依赖可见性，不看文件名、也不看注解。** 叫 `ProductMapperTest`、加 `@SpringBootTest`，都没用——只要它在 `src/main/java` 下，就是主源码。
+
+顺带一个能自检的规律：**`src/main/java` 下永远不该有 `*Test.java`。** 看到就是放错了，不用推导。
+
+**第二件事：三个实体的字段跟数据库表对不上，一共六处。**
+
+全是「编译过、运行炸」的类型：
+
+- User 里有个 `history` 字段，表里根本没这列（Day 7 内存版时代的遗留，现在有订单表了，它是死代码）
+- `createAt` 少写了一个 d，数据库列是 `created_at`，驼峰应该是 `createdAt`
+- Order 的 `status` 用了 Integer，但数据库是 varchar(20)，值是 `CREATED`
+- OrderItem 的 `productName` 是 JOIN 出来的，没加 `@TableField(exist = false)`
+- OrderItem 缺 `id` 主键，`selectById`、`updateById`、`deleteById` 全都没法用
+- OrderItem 缺 `orderId`，插入时 NOT NULL 约束会炸
+
+另外四个实体里只有 Product 加了 `@TableId(type = IdType.AUTO)`，另外三个靠 `application.yml` 的全局 `id-type: auto` 兜着。能跑，但不一致——以后改了全局配置，这三个会突然变成雪花算法生成 id。
+
+**这些错误的共同点是编译器全放行。** 只有真正生成 SQL 打到数据库才暴露。所以「编译通过」在 MyBatis 项目里说明不了什么，得写个冒烟测试、四个 Mapper 各查一次才算数。
+
+还没搞懂的：`@TableField(exist = false)` 的边界在哪——除了 List 和 JOIN 出来的字段，还有什么情况该用。另外时间字段到底该用 `LocalDateTime` 还是 `String`，我现在两个实体用 LocalDateTime，但 legacy 里原来全是 String，不确定真实项目里哪种更常见。
+
+ai帮了多少：`.iml` 那个问题的定位是它做的——它直接读了磁盘文件（包括 AppData 下的外部配置），我盯着 IDEA 界面看了半天没找到。六处实体错误也是它对着 `SHOW COLUMNS` 的输出逐列核出来的，我自己只看到「代码写完了」，没意识到一个字段都没验。路线今天没动，照着阶段 1 走。

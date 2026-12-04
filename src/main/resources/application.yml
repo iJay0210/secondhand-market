@@ -7,3 +7,12 @@ spring:
     username: root
     password: 123456
     driver-class-name: com.mysql.cj.jdbc.Driver
+
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true     # seller_id → sellerId，自动映射
+    log-impl: com.jay.market.config.SqlOnlyLogger
+  global-config:
+    db-config:
+      id-type: auto                        # 主键自增，isNew() 可以退休

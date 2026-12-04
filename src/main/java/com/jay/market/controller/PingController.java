@@ -1,5 +1,6 @@
 package com.jay.market.controller;
 
+import com.jay.market.common.Result;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -9,7 +10,8 @@ import org.springframework.web.bind.annotation.RestController;
 public class PingController {
 
     @GetMapping("/ping")
-    public String ping() {
-        return "pong";
+    public Result<String> ping() {
+        return Result.ok("pong");
     }
+
 }

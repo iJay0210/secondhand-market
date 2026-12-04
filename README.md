@@ -2,7 +2,19 @@
 
 校园二手交易平台 学习项目
 
+## 当前状态（2026.12）
+
+正在从「裸 JDBC + main 方法」重构到 Spring Boot + MyBatis-Plus + JWT。
+
+`main` 分支是重构前的完整版本——可运行，34 条测试全绿，随时能切回来对照。
+
+`spring-boot` 分支是重构现场，目前走到阶段 0（骨架与目录）。
+
+为什么要重构：查了一批在招的「AI 应用开发工程师」岗位后发现，这类工作要求的是「一个后端工程师，会接 LLM」——3~5 年 Java 后端经验是硬门槛，AI 能力写在加分项里。也就是说，**后端基本功是入场券，AI 是增值项**。而这个项目在「没有框架、没有接口层」这一步就断了。详细决策写在 `notes.md` 的「路线调整」那一节。
+
 ## 进度
+
+### 第一阶段：Java 基础到裸 JDBC（Day 1–25，已完成）
 
 - [x] Day 1: 环境打通，Hello World 跑通
 - [x] Day 2: Java 语法一，canBuy 五条件
@@ -27,7 +39,20 @@
 - [x] Day 21: 卖家管理自己的货
 - [x] Day 22: 搜索与分页
 - [x] Day 23: W5 复盘与收口
-- [ ] Day 24: 卖家视角
+- [x] Day 24–25: 卖家视角与确认收款
+
+### 第二阶段：Spring Boot 重构（2026.12 起）
+
+- [x] 阶段 0: 骨架与目录（pom、启动类、ping 接口）
+- [ ] 阶段 0 剩余: 搬 common 与 config
+- [ ] 阶段 1: 实体、Mapper、SQL 搬家
+- [ ] 阶段 2: Service 与事务
+- [ ] 阶段 3: JWT 登录鉴权
+- [ ] 阶段 4: Controller 与接口
+- [ ] 阶段 5: 测试迁移与独立测试库
+- [ ] 阶段 6: 状态机与库存流水（W6 遗留）
+- [ ] 阶段 7: 前端五个页面
+- [ ] 阶段 8: Agent 工具化（DeepSeek）
 
 ## 环境准备
 
@@ -141,6 +166,8 @@ java -jar lib\junit-platform-console-standalone-1.10.2.jar --class-path "out;lib
 删表顺序必须是 `order_item → order → product → user`，反了会被外键拦住（`DELETE FROM user` 时 `product` 还指着它）。
 
 ## 代码结构
+
+> 以下描述的是 `main` 分支（裸 JDBC 版）的结构。`spring-boot` 分支的 `com.jay.market` 分层见重构路线文档。
 
 数据层（只碰数据库，不含业务规则）：
 

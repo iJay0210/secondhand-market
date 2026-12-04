@@ -316,3 +316,69 @@ ai帮了多少：两个新类的样子、buildWhere 的写法、六条测试都�
 下周想提前知道的一件事：卖家怎么看到自己的货被买了。现在订单只记了「谁买的」（user_id），没记「谁卖的」——卖家得顺着 order_item → product → seller_id 摸过去才知道跟自己有关。这是一条三表 JOIN，还是应该在 order 表上冗余一个 seller_id？如果冗余，一个订单里买了两个卖家的货怎么办？我还没想清。
 
 W5 最大的缺口：卖家看不到订单。买家下单了，卖家完全不知道——这个平台只有一半是通的。二手交易的本质是两个人的事，一个人挂出来、另一个人买走，前者必须知道这事发生了。这比「订单只有两个状态」更急，因为状态解决的是「买家看自己的单走到哪了」，而卖家连单都看不到。
+
+## Day 24–25
+
+给 order 表加了 seller_id。这次迁移的线索比前两次都绕——不在本表，也不像 Day 20 那样完全没有，而是在子表里：订单自己不记卖家，但订单明细指向商品，商品身上有卖家。所以回填要 JOIN 两跳：
+
+```sql
+UPDATE `order` o
+JOIN order_item oi ON oi.order_id = o.id
+JOIN product p ON p.id = oi.product_id
+SET o.seller_id = p.seller_id
+WHERE o.seller_id IS NULL;
+```
+
+三次迁移的线索位置连起来看挺有意思：Day 14 在本表（`order.user_name`）、Day 20 彻底没有（造占位账号）、这次在子表（JOIN 出来）。同一件事，三种难度。
+
+代码上 Order 加了 sellerId 字段（构造方法六个参数了），Repository 的 BASE_SQL 和 runQuery 跟着改，新增 findBySellerId——直接复用 Day 15 抽出来的 runQuery，一行就接上了。Service 加了 findMySoldOrders 和 confirmPayment，状态机第一条规则 CREATED → PAID，只有卖家能确认，只有 CREATED 能确认。
+
+**卡在哪里**：两处。一是构造方法的参数位置，`userId` 和 `sellerId` 都是 `int`，传反了编译器一个字都不说，只会让买家和卖家互换——注释都写在那行了，还是容易看走眼。
+
+二是测试里 `products` 字段是 `ProductRepository`，没有 `create` 和 `putOnSale`，编译报「找不到符号：方法 create(String,double,int,int)，位置：类型为 ProductRepository 的变量 products」。这句报错的形状记住了：**看到「类型为 X 的变量」，就是调错对象了，不是方法不存在。**
+
+**还没搞懂的**：confirmPayment 里那个事务其实是多余的，只有一条 UPDATE，单条语句本身就原子。留着是为了以后加「记账」「发通知」时不用再想。但「什么时候不需要事务」这个判断，我还没有稳定的直觉。
+
+**ai帮了多少**：「seller_id 是快照不是冗余」这个说法是它给的——`unit_price` 早就是快照了，`seller_id` 同理。还有那条「这个字段绑死了『一单一件』的假设，以后做购物车要挪到 order_item 上」，我自己完全没想到这一层。
+
+## 路线调整
+
+今天没写多少代码，但改了整条路线的方向。这件事比写代码重要，单独记。
+
+原本的计划是继续 W6——订单状态机、库存流水表。因为我想找「传统后端 + agent」的岗位，就跟 ai 聊了一次职业方向，结果整条路线被推翻了。
+
+**第一个发现：这类岗位要的不是我理解的那个东西。**
+
+ai 查了现在在招的五份「AI 应用开发工程师」，全部要求 **3–5 年 Java 后端经验 + 本科**，AI 那部分写在「1 年以上经验」或者加分项的位置。技术栈要求也高度一致：Java 基础（JVM、并发）→ Spring Boot/Cloud → MyBatis → Redis/Kafka/ES → 最后才是 RAG/Agent。
+
+也就是说，这是「**一个后端工程师，会接 LLM**」，不是「一个 AI 工程师，懂点后端」。**后端是入场券，AI 是增值项——我的顺序反了。**
+
+其中一份 30–50k 的写得最清楚，它要求「理解流式响应的工程实现与边界问题」「熟悉 token 计费口径、上下文窗口管理、多轮会话的状态持久化」「理解 MCP 的 Client/Server 模型与工具发现-调用-结果回传链路」。**没有一条是「会写提示词」。全是工程问题。**
+
+**第二个发现：时间是倒排的，而且比我以为的紧。**
+
+我大三，2028 年 6 月毕业，2027 年 9–11 月是秋招。但日常实习大三下（2027 年 3–5 月）就能投——**也就是说我只有 4 个月准备出一份能投实习的简历**，不是 18 个月。这个约束一出来，「先把 W6 做完再说」就不成立了。
+
+**第三个发现：我手上有个现成的骨架，自己都忘了。**
+
+ai 翻了我以前的项目 `D://2026summer//web-common`，里面已经有 `Result`、`BusinessException`（还带 code）、`GlobalExceptionHandler`、`MybatisPlusConfig`、`SqlOnlyLogger`、Vite 前端。所以「从零搭骨架」直接缩成了「搬过来改包名」。
+
+**路线改了两次。** 第一版 ai 推荐 JdbcTemplate，理由是「SQL 零改动」。我提了一句「我已经会 MyBatis 和 MyBatis-Plus」，它当场承认自己的理由不成立了——它反对 MyBatis 的理由是「要多学一套」，但我已经会了。改成 MyBatis-Plus + 手写复杂 SQL，理由是市场匹配度更高。**这是今天我唯一一次说服 ai 改结论。**
+
+顺便定下来的几件事：包名 `com.jay.market`（不用 `app.*`，因为观感上像正经工程）；鉴权用 JWT（不选 Session，因为前端 5173、后端 8080 是跨域，Session 的 cookie 要 `SameSite=None` + `Secure`，本地 http 做不到）；前端做，复用 Vite 脚手架；W6 剩下的状态机和库存流水不放弃，插进重构主线当阶段 6。
+
+**今天实际做的（阶段 0 前半）**：开了 `spring-boot` 分支，写了 `pom.xml`（照 web-common 改：Spring Boot 3.5.16、Java 21、MyBatis-Plus 3.5.9、validation、lombok），三个文件——`MarketApplication`、`PingController`、`application.yml`。编译通过，`javac 21.0.12`。
+
+**卡在哪里**：三个坑，全都是环境层面的，跟我写的 Java 代码无关。
+
+第一，`package` 写成了 `src.main.java.com.jay.market`。**目录路径不等于包名**——`src/main/java` 是 Maven 的源码根目录，它本身没有包的含义，剥掉之后剩下的 `com/jay/market` 才是包名。这是我照抄文件路径导致的。
+
+第二，终端里敲 `export JAVA_HOME=...` 报「无法将 export 项识别为 cmdlet」。**export 是 Linux 语法，Windows 终端不认。**
+
+第三，IDEA 报 `程序包org.junit.jupiter.api不存在`。根因在 `secondhand-market.iml` 里：有一条配置把**项目根目录当成了主源码根**，于是根目录那 21 个旧 `.java`（包括 `OrderServiceTest`）全被当主源码编译，而 JUnit 是 test scope 依赖，主源码拿不到。
+
+**还没搞懂的**：第三个坑我用了临时方案——把 `spring-boot-starter-test` 的 `<scope>test</scope>` 删了，让 JUnit 变成主依赖，编译就过了。但这是不对的：测试框架会打进生产包，而且根目录文件被当源码这个根因还在。明天搬文件时一起修（测试移到 `src/test/java`，根目录空了，scope 加回去）。
+
+另外 JWT 我理解了「签名防伪」的原理，但 jjwt 0.12 的 API 跟网上老教程完全不一样，得看官方文档；「token 存 localStorage 会被 XSS 偷」这个安全模型我还没建立起直觉。
+
+**ai帮了多少**：五份 JD 是它查的，「这类岗位本质是后端 + AI」这个判断是它给的，「4 个月不是 18 个月」这个倒排也是它算的。三个环境坑都是它定位的——其中 `.iml` 那个，它是直接读文件读出来的，我盯着 IDEA 界面看了半天没看出问题在哪。路线两次修正，一次它提的，一次我反驳的。
